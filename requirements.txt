@@ -17,3 +17,6 @@ sqlalchemy
 alembic
 azure-storage-blob
 azure-identity
+opencv-python
+numpy
+matplotlib
