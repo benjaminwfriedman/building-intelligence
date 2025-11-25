@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: graph-editor-config
+  namespace: graph-editor
+data:
+  # Backend configuration
+  MAIN_APP_URL: "http://backend-service.building-intelligence:8000"
+  CORS_ORIGINS: "http://localhost:3000,https://your-domain.com"
+  
+  # Frontend configuration
+  REACT_APP_API_URL: "https://your-domain.com/api"

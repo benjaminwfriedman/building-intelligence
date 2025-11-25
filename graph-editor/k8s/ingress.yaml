@@ -1,0 +1,36 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: graph-editor-ingress
+  namespace: graph-editor
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /$1
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+spec:
+  ingressClassName: nginx
+  tls:
+  - hosts:
+    - your-domain.com
+    secretName: graph-editor-tls
+  rules:
+  - host: your-domain.com
+    http:
+      paths:
+      # Frontend routes
+      - path: /(.*)
+        pathType: Prefix
+        backend:
+          service:
+            name: graph-editor-frontend-service
+            port:
+              number: 80
+      # Backend API routes
+      - path: /api/(.*)
+        pathType: Prefix
+        backend:
+          service:
+            name: graph-editor-backend-service
+            port:
+              number: 8001

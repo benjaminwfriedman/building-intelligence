@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: graph-editor
+  labels:
+    name: graph-editor
+    app: visual-graph-editor

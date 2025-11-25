@@ -1,0 +1,117 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.App {
+  text-align: center;
+}
+
+/* Custom scrollbar for better UX */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f1f5f9;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Konva canvas cursor styles */
+.konvajs-content {
+  cursor: crosshair;
+}
+
+.konvajs-content.mode-select {
+  cursor: default;
+}
+
+.konvajs-content.mode-node {
+  cursor: crosshair;
+}
+
+.konvajs-content.mode-edge {
+  cursor: pointer;
+}
+
+/* Loading animation */
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin {
+  animation: spin 1s linear infinite;
+}
+
+/* Modal overlay */
+.modal-overlay {
+  backdrop-filter: blur(2px);
+}
+
+/* Focus styles */
+.focus-ring {
+  @apply focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:outline-none;
+}
+
+/* Button variants */
+.btn-primary {
+  @apply bg-blue-600 text-white hover:bg-blue-700 focus-ring;
+}
+
+.btn-secondary {
+  @apply bg-gray-200 text-gray-700 hover:bg-gray-300 focus-ring;
+}
+
+.btn-danger {
+  @apply bg-red-600 text-white hover:bg-red-700 focus-ring;
+}
+
+/* Form elements */
+.form-input {
+  @apply border border-gray-300 rounded-md px-3 py-2 focus-ring focus:border-transparent;
+}
+
+.form-select {
+  @apply border border-gray-300 rounded-md px-3 py-2 focus-ring focus:border-transparent bg-white;
+}
+
+.form-textarea {
+  @apply border border-gray-300 rounded-md px-3 py-2 focus-ring focus:border-transparent resize-none;
+}
+
+/* Card styles */
+.card {
+  @apply bg-white rounded-lg shadow;
+}
+
+.card-header {
+  @apply px-6 py-4 border-b border-gray-200;
+}
+
+.card-body {
+  @apply px-6 py-4;
+}
+
+/* Utility classes */
+.text-truncate {
+  @apply truncate;
+}
+
+/* Node type colors */
+.node-pipe { color: #3b82f6; }
+.node-valve { color: #ef4444; }
+.node-fixture { color: #10b981; }
+.node-fitting { color: #f59e0b; }
+.node-connector { color: #8b5cf6; }
+.node-vent { color: #06b6d4; }

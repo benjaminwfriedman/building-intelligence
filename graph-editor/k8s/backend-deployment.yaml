@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: graph-editor-backend
+  namespace: graph-editor
+  labels:
+    app: graph-editor-backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: graph-editor-backend
+  template:
+    metadata:
+      labels:
+        app: graph-editor-backend
+    spec:
+      containers:
+      - name: backend
+        image: your-registry.azurecr.io/graph-editor-backend:latest
+        ports:
+        - containerPort: 8000
+        env:
+        - name: MAIN_APP_URL
+          value: "http://backend-service.building-intelligence:8000"
+        - name: CORS_ORIGINS
+          value: "http://localhost:3000,https://your-domain.com"
+        resources:
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 5
+          periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: graph-editor-backend-service
+  namespace: graph-editor
+spec:
+  selector:
+    app: graph-editor-backend
+  ports:
+    - protocol: TCP
+      port: 8001
+      targetPort: 8000
+  type: ClusterIP
