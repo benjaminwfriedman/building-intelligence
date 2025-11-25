@@ -23,6 +23,15 @@ class PositionedCrop:
     region_type: str
     confidence: float
     metadata: Dict[str, Any]
+    overlap_regions: List[str] = None  # IDs of overlapping crops
+    connection_points: List[Dict[str, Any]] = None  # Connection info at boundaries
+    
+    def __post_init__(self):
+        """Initialize optional fields"""
+        if self.overlap_regions is None:
+            self.overlap_regions = []
+        if self.connection_points is None:
+            self.connection_points = []
     
     @property
     def global_bounds(self) -> Tuple[int, int, int, int]:
@@ -45,7 +54,7 @@ class PositionAwareCropper:
     
     def __init__(self, 
                  min_crop_size: int = 256,
-                 max_crop_size: int = 512,
+                 max_crop_size: int = 1024,
                  overlap_margin: int = 50,
                  enhancement_factor: float = 2.0):
         self.min_crop_size = min_crop_size
@@ -116,6 +125,10 @@ class PositionAwareCropper:
             
             crops.append(positioned_crop)
             
+        # Add overlap and connection tracking for LLM-planned crops
+        if regions and hasattr(regions[0], 'metadata') and regions[0].metadata.get('llm_planned'):
+            crops = self._add_overlap_and_connections(crops, regions)
+        
         logger.info(f"Created {len(crops)} positioned crops")
         return crops
     
@@ -331,3 +344,100 @@ class PositionAwareCropper:
                              avg_center_y / crops[0].global_height),
             'global_dimensions': (crops[0].global_width, crops[0].global_height)
         }
+    
+    def _add_overlap_and_connections(self, crops: List[PositionedCrop], regions: List[DetectedRegion]) -> List[PositionedCrop]:
+        """Add overlap tracking and connection point analysis for LLM-planned crops"""
+        try:
+            # Map regions to crops for metadata lookup
+            region_metadata = {i: region.metadata for i, region in enumerate(regions)}
+            
+            # Add overlap information from LLM planning
+            for i, crop in enumerate(crops):
+                if i < len(regions):
+                    region_meta = region_metadata.get(i, {})
+                    
+                    # Add overlap information from LLM planning
+                    crop.overlap_regions = region_meta.get('overlap_with', [])
+                    
+                    # Add connection points from LLM analysis
+                    connection_descriptions = region_meta.get('connection_points', [])
+                    crop.connection_points = [
+                        {
+                            'description': desc,
+                            'crop_boundary': self._determine_boundary_location(desc, crop),
+                            'confidence': 0.8
+                        } for desc in connection_descriptions
+                    ]
+                    
+                    # Update metadata with connection info
+                    crop.metadata.update({
+                        'llm_purpose': region_meta.get('purpose', ''),
+                        'expected_content': region_meta.get('expected_content', ''),
+                        'overlap_count': len(crop.overlap_regions),
+                        'connection_count': len(crop.connection_points)
+                    })
+            
+            # Detect actual overlaps between crops
+            for i, crop1 in enumerate(crops):
+                for j, crop2 in enumerate(crops[i+1:], i+1):
+                    overlap_ratio = self._calculate_crop_overlap(crop1, crop2)
+                    if overlap_ratio > 0.1:  # 10% overlap threshold
+                        # Add bidirectional overlap tracking
+                        crop_id_1 = crop1.metadata.get('crop_id', f'crop_{i}')
+                        crop_id_2 = crop2.metadata.get('crop_id', f'crop_{j}')
+                        
+                        if crop_id_2 not in crop1.overlap_regions:
+                            crop1.overlap_regions.append(crop_id_2)
+                        if crop_id_1 not in crop2.overlap_regions:
+                            crop2.overlap_regions.append(crop_id_1)
+                        
+                        # Add overlap metadata
+                        overlap_info = {
+                            'overlap_ratio': overlap_ratio,
+                            'overlap_area': self._calculate_overlap_area(crop1, crop2)
+                        }
+                        crop1.metadata[f'overlap_with_{crop_id_2}'] = overlap_info
+                        crop2.metadata[f'overlap_with_{crop_id_1}'] = overlap_info
+            
+            logger.info(f"Added overlap and connection tracking to {len(crops)} LLM-planned crops")
+            return crops
+            
+        except Exception as e:
+            logger.warning(f"Failed to add overlap tracking: {e}")
+            return crops
+    
+    def _determine_boundary_location(self, description: str, crop: PositionedCrop) -> str:
+        """Determine which boundary a connection description refers to"""
+        desc_lower = description.lower()
+        
+        if 'top' in desc_lower or 'above' in desc_lower or 'upper' in desc_lower:
+            return 'top'
+        elif 'bottom' in desc_lower or 'below' in desc_lower or 'lower' in desc_lower:
+            return 'bottom'
+        elif 'left' in desc_lower or 'west' in desc_lower:
+            return 'left'
+        elif 'right' in desc_lower or 'east' in desc_lower:
+            return 'right'
+        else:
+            return 'unknown'
+    
+    def _calculate_overlap_area(self, crop1: PositionedCrop, crop2: PositionedCrop) -> Dict[str, int]:
+        """Calculate the actual overlap area between two crops"""
+        x1, y1, w1, h1 = crop1.global_bounds
+        x2, y2, w2, h2 = crop2.global_bounds
+        
+        # Calculate intersection
+        x_left = max(x1, x2)
+        y_top = max(y1, y2)
+        x_right = min(x1 + w1, x2 + w2)
+        y_bottom = min(y1 + h1, y2 + h2)
+        
+        if x_right > x_left and y_bottom > y_top:
+            return {
+                'x': x_left,
+                'y': y_top,
+                'width': x_right - x_left,
+                'height': y_bottom - y_top
+            }
+        else:
+            return {'x': 0, 'y': 0, 'width': 0, 'height': 0}

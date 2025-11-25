@@ -215,59 +215,150 @@ class OpenAIClient:
             logger.error(f"GPT-5 analysis failed: {e}")
             raise
     
+    def analyze_diagram_simple(self, image_base64: str, text_content: Optional[str] = None) -> Dict[str, Any]:
+        """Simple single-image analysis - based on successful test_gpt_suggested.py approach"""
+        
+        system_prompt = """You are an expert in analyzing engineering diagrams and creating scene graphs.
+
+Your task:
+1. Analyze the engineering diagram in the image.
+2. Identify components, pipes, stacks, fixtures, valves, and their specifications.
+3. Identify spatial/connection relationships (connects_to, drains_to, flows_to, above, below, parallel_to).
+4. Output ONLY a JSON scene graph with "components" and "relationships" lists.
+5. The JSON should be complete and accurate for engineering analysis.
+
+Do not add commentary. Only output JSON."""
+        
+        user_prompt = "Analyze this engineering diagram and create a comprehensive scene graph."
+        if text_content:
+            user_prompt += f"\n\nAdditional text content: {text_content[:200]}"
+        
+        try:
+            logger.info(f"Simple analysis with gpt-4o")
+            
+            response = self.client.chat.completions.create(
+                model="gpt-4o",  # Use GPT-4o for better analysis quality
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": user_prompt},
+                            {
+                                "type": "image_url",
+                                "image_url": {
+                                    "url": f"data:image/png;base64,{image_base64}",
+                                    "detail": "high"  # High detail for complete analysis
+                                }
+                            }
+                        ]
+                    }
+                ],
+                temperature=0.0,  # Deterministic like the successful test
+                max_completion_tokens=2000
+            )
+            
+            content = response.choices[0].message.content
+            if not content:
+                raise ValueError("Empty response from simple analysis")
+            
+            # Parse the response
+            scene_data = self._parse_simple_response(content)
+            logger.info(f"Simple analysis completed: {len(scene_data.get('components', []))} components")
+            
+            return scene_data
+            
+        except Exception as e:
+            logger.error(f"Simple analysis failed: {e}")
+            raise
+    
+    def _parse_simple_response(self, content: str) -> Dict[str, Any]:
+        """Parse simple analysis response and convert to standard format"""
+        try:
+            # Extract JSON from response
+            if "```json" in content.lower():
+                json_start = content.lower().find("```json") + 7
+                json_end = content.find("```", json_start)
+                if json_end == -1:
+                    json_content = content[json_start:].strip()
+                else:
+                    json_content = content[json_start:json_end].strip()
+            elif "```" in content:
+                json_start = content.find("```") + 3
+                json_end = content.rfind("```")
+                if json_end == -1 or json_end <= json_start:
+                    json_content = content[json_start:].strip()
+                else:
+                    json_content = content[json_start:json_end].strip()
+            else:
+                json_content = content.strip()
+            
+            raw_data = json.loads(json_content)
+            
+            # Convert to our standard format
+            components = []
+            if 'nodes' in raw_data:
+                # Handle nodes format from successful test
+                for node in raw_data['nodes']:
+                    component = {
+                        'id': node.get('id', f"comp_{len(components)}"),
+                        'type': node.get('type', 'unknown'),
+                        'name': node.get('name', 'Unknown'),
+                        'properties': {
+                            key: value for key, value in node.items() 
+                            if key not in ['id', 'type', 'name']
+                        },
+                        'position': {'x': 0, 'y': 0},  # No position from simple analysis
+                        'dimensions': {'width': 0, 'height': 0}
+                    }
+                    components.append(component)
+            elif 'components' in raw_data:
+                # Handle components format
+                components = raw_data['components']
+            
+            relationships = []
+            if 'relationships' in raw_data:
+                for rel in raw_data['relationships']:
+                    relationship = {
+                        'source_id': rel.get('from', rel.get('source_id', '')),
+                        'target_id': rel.get('to', rel.get('target_id', '')),
+                        'type': rel.get('type', 'CONNECTS_TO').upper(),
+                        'properties': {
+                            key: value for key, value in rel.items()
+                            if key not in ['from', 'to', 'source_id', 'target_id', 'type']
+                        }
+                    }
+                    relationships.append(relationship)
+            
+            return {
+                'title': 'Engineering Diagram Analysis',
+                'components': components,
+                'relationships': relationships,
+                'metadata': {
+                    'analysis_method': 'simple_single_image',
+                    'component_count': len(components),
+                    'relationship_count': len(relationships)
+                }
+            }
+            
+        except Exception as e:
+            logger.error(f"Failed to parse simple response: {e}")
+            raise
+    
     def _analyze_global_context(self, image_base64: str, text_content: Optional[str] = None) -> Dict[str, Any]:
         """
         Pass 1: Analyze the full image for global context and overall structure.
         """
-        system_prompt = """You are an expert in analyzing engineering diagrams. 
-        Your task is to analyze the OVERALL structure and context of this engineering diagram.
+        system_prompt = """
+        You are an architecture, engineering and construction assistant - you interperate drawings and provide descriptions about all the componants and connections in the diagram. 
+        """
         
-        Focus on:
-        1. Overall diagram type and purpose
-        2. Major structural elements (floors, zones, boundaries)
-        3. General spatial layout and organization
-        4. Global relationships and flow patterns
-        5. Scale and orientation information
-        
-        Return a JSON object with this structure:
-        {
-            "diagram_overview": {
-                "type": "plumbing|electrical|mechanical|structural",
-                "title": "brief_description",
-                "scale": "if_visible",
-                "orientation": "description"
-            },
-            "major_zones": [
-                {
-                    "zone_id": "unique_id",
-                    "type": "floor|room|system|area",
-                    "description": "zone_description",
-                    "approximate_bounds": {"x": 0, "y": 0, "width": 0, "height": 0}
-                }
-            ],
-            "global_flow_patterns": [
-                {
-                    "description": "main_flow_or_connection_pattern",
-                    "direction": "flow_direction_if_applicable"
-                }
-            ],
-            "structural_elements": [
-                {
-                    "type": "boundary|line|reference_point",
-                    "description": "element_description",
-                    "approximate_position": {"x": 0, "y": 0}
-                }
-            ]
-        }
-        
-        Provide high-level context without getting into detailed component analysis."""
-        
-        user_prompt = "Analyze this engineering diagram for overall structure and global context."
+        user_prompt = "Please describe the following diagram."
         if text_content:
             user_prompt += f"\n\nAdditional text content: {text_content[:500]}"
         
         response = self.client.chat.completions.create(
-            model=self.gpt4o_mini_model,  # Use mini for global analysis
+            model='chatgpt-4o-latest',  # Use mini for global analysis
             messages=[
                 {"role": "system", "content": system_prompt},
                 {
@@ -404,7 +495,13 @@ TASK: Combine multiple analysis results into a unified scene graph.
 
 CRITICAL: You MUST return valid JSON with the complete structure.
 
-Integrate the global context and detailed crop analyses below.
+You will receive:
+1. Global diagram context
+2. Systematic grid-based crop analyses with overlap and connection data
+3. Grid adjacency information showing which crops are neighbors
+4. Boundary connection points where lines cross between crops
+
+Use the grid layout and detected connections to correlate components and relationships across crop boundaries.
         
         Return a JSON object with this structure:
         {
@@ -444,9 +541,9 @@ Integrate the global context and detailed crop analyses below.
             }
         }
         
-        Use spatial reasoning to determine relationships. Components in the same crop may be connected.
-        Components in nearby crops may be adjacent. Use global context for overall structure.
-        Prioritize detailed crop information for component specs, global context for relationships."""
+        Use spatial reasoning to determine relationships. Use the information presented in crop analysis plus 
+        what you know about the crop relitive locations to intuit relationships that exist across crops. Items that show up
+        in multiple crops should only be included in the scene graph once."""
         
         integration_data = {
             "global_context": global_context,
@@ -469,13 +566,13 @@ Integrate the global context and detailed crop analyses below.
         user_prompt = f"Integrate these analyses into a scene graph:\n\n{compressed_json}"
         
         response = self.client.chat.completions.create(
-            model=self.gpt5_model,  # Use GPT-5 for final integration
+            model="chatgpt-4o-latest",  # Use GPT-5 for final integration
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt}
             ],
             temperature=0.0,
-            max_completion_tokens=2500
+            # max_completion_tokens=2500
         )
         
         content = response.choices[0].message.content
@@ -524,11 +621,15 @@ Integrate the global context and detailed crop analyses below.
         if 'crop_analyses' in integration_data:
             compressed_crops = []
             for i, crop in enumerate(integration_data['crop_analyses']):
+                crop_info = crop.get('crop_info', {})
                 compressed_crop = {
                     'crop_id': i,
+                    'grid_position': crop_info.get('grid_position', {}),
+                    'adjacent_cells': crop_info.get('adjacent_cells', []),
+                    'boundary_connections': len(crop_info.get('connection_points', [])),
                     'components_count': len(crop.get('detailed_components', [])),
                     'text_count': len(crop.get('text_elements', [])),
-                    'relationships_count': len(crop.get('local_relationships', []))
+                    'overlap_ratio': crop_info.get('overlap_ratio', 0)
                 }
                 
                 # Include top components and text if found

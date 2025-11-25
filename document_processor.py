@@ -11,15 +11,18 @@ from config import Config
 logger = logging.getLogger(__name__)
 
 class DocumentProcessor:
-    def __init__(self, enable_multi_scale: bool = True):
+    def __init__(self, enable_multi_scale: bool = True, enable_llm_planning: bool = False, tile_size: int = 1024, overlap_ratio: float = 0.25):
         self.max_size = Config.MAX_FILE_SIZE
         self.allowed_extensions = Config.ALLOWED_EXTENSIONS
         self.enable_multi_scale = enable_multi_scale
+        self.enable_llm_planning = enable_llm_planning
+        self.tile_size = tile_size
+        self.overlap_ratio = overlap_ratio
         
         if enable_multi_scale:
             from region_detector import RegionDetector
             from position_aware_cropper import PositionAwareCropper
-            self.region_detector = RegionDetector()
+            self.region_detector = RegionDetector(tile_size=tile_size, overlap_ratio=overlap_ratio)
             self.cropper = PositionAwareCropper()
     
     def validate_file(self, filename: str, content_length: int) -> bool:
@@ -105,8 +108,8 @@ class DocumentProcessor:
                 original_image = original_image.convert('RGB')
             image_np = np.array(original_image)
             
-            # Detect regions of interest
-            regions = self.region_detector.detect_regions(image_np)
+            # Detect regions of interest with configurable LLM planning
+            regions = self.region_detector.detect_regions(image_np, use_llm_planning=self.enable_llm_planning)
             
             if not regions:
                 logger.info("No regions detected, skipping multi-scale analysis")

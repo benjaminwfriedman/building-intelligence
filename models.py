@@ -2,6 +2,9 @@ from pydantic import BaseModel
 from typing import List, Dict, Optional, Any
 from enum import Enum
 
+from typing import Union
+
+# Keep enum for backwards compatibility but allow any string
 class ComponentType(str, Enum):
     PIPE = "pipe"
     FIXTURE = "fixture"
@@ -19,9 +22,13 @@ class RelationshipType(str, Enum):
     SUPPORTS = "SUPPORTS"
     PARALLEL_TO = "PARALLEL_TO"
 
+# Union types that allow both enum values and custom strings
+ComponentTypeFlexible = Union[ComponentType, str]
+RelationshipTypeFlexible = Union[RelationshipType, str]
+
 class SceneGraphNode(BaseModel):
     id: str
-    type: ComponentType
+    type: str  # Allow any string type
     name: str
     properties: Dict[str, Any]
     position: Optional[Dict[str, float]] = None  # x, y coordinates
@@ -30,7 +37,7 @@ class SceneGraphNode(BaseModel):
 class SceneGraphRelationship(BaseModel):
     source_id: str
     target_id: str
-    type: RelationshipType
+    type: str  # Allow any string type
     properties: Optional[Dict[str, Any]] = None
 
 class SceneGraph(BaseModel):

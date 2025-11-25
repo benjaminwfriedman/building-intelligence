@@ -23,15 +23,10 @@ class SceneGraphService:
             # Process the file with multi-scale analysis
             image_b64, text_content, positioned_crops = self.doc_processor.process_file(filename, file_bytes)
             
-            # Choose analysis method based on configuration and crop availability
-            if self.enable_multi_scale and positioned_crops:
-                logger.info(f"Using multi-scale analysis with {len(positioned_crops)} crops")
-                scene_data = self._analyze_with_multi_scale(
-                    image_b64, text_content, positioned_crops, filename
-                )
-            else:
-                logger.info("Using single-scale analysis")
-                scene_data = self.openai_client.analyze_diagram_with_gpt5(image_b64, text_content)
+            # Intelligent analysis method selection based on image characteristics
+            scene_data = self._select_optimal_analysis_method(
+                image_b64, text_content, positioned_crops, filename
+            )
             
             # Convert to SceneGraph model
             scene_graph = self._convert_to_scene_graph(scene_data, filename)
@@ -154,6 +149,36 @@ class SceneGraphService:
         except Exception as e:
             logger.error(f"Multi-scale analysis failed: {e}")
             logger.info("Falling back to single-scale analysis")
+            return self.openai_client.analyze_diagram_with_gpt5(image_b64, text_content)
+    
+    def _select_optimal_analysis_method(self, 
+                                      image_b64: str, 
+                                      text_content: Optional[str],
+                                      positioned_crops: List[Any],
+                                      filename: str) -> Dict[str, Any]:
+        """Intelligently select the best analysis method based on image characteristics"""
+        
+        # Determine image size from base64 (approximate)
+        estimated_size = len(image_b64) * 0.75  # Rough estimate of decoded size
+        
+        # Decision logic based on successful test_gpt_suggested.py insights
+        if estimated_size < 50000:  # Small images (like SimpleRiser.png ~27KB)
+            logger.info(f"Small image detected (~{estimated_size/1000:.0f}KB) - using simple single-image analysis")
+            return self.openai_client.analyze_diagram_simple(image_b64, text_content)
+            
+        elif estimated_size < 200000:  # Medium images 
+            logger.info(f"Medium image detected (~{estimated_size/1000:.0f}KB) - using simple single-image analysis")
+            return self.openai_client.analyze_diagram_simple(image_b64, text_content)
+            
+        elif self.enable_multi_scale and positioned_crops:
+            # Large images - use tiling only when necessary
+            logger.info(f"Large image detected (~{estimated_size/1000:.0f}KB) - using multi-scale tiling with {len(positioned_crops)} tiles")
+            return self._analyze_with_multi_scale(
+                image_b64, text_content, positioned_crops, filename
+            )
+        else:
+            # Fallback to original method
+            logger.info("Using fallback single-scale analysis")
             return self.openai_client.analyze_diagram_with_gpt5(image_b64, text_content)
     
     def query_scene_graphs(self, question: str, diagram_id: Optional[str] = None) -> Dict[str, Any]:

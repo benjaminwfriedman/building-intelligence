@@ -122,7 +122,7 @@ class Neo4jDatabase:
                             MERGE (d)-[:CONTAINS]->(c)
                         """,
                         id=node.id,
-                        type=node.type.value,
+                        type=node.type if isinstance(node.type, str) else node.type.value,
                         name=node.name,
                         material=flattened_props.get('material', ''),
                         diameter=flattened_props.get('diameter', ''),
@@ -146,10 +146,11 @@ class Neo4jDatabase:
                                 else:
                                     rel_props[key] = value
                         
+                        rel_type = rel.type if isinstance(rel.type, str) else rel.type.value
                         session.run(f"""
                             MATCH (source:Component {{id: $source_id}})
                             MATCH (target:Component {{id: $target_id}})
-                            MERGE (source)-[r:{rel.type.value}]->(target)
+                            MERGE (source)-[r:{rel_type}]->(target)
                             SET r.distance = $distance,
                                 r.angle = $angle
                         """,
